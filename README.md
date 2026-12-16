@@ -145,10 +145,20 @@ What I Would Do Next With More Time
 - Integrate with the council's accounting system.
 - Improve security, privacy and audit logging.
 
-Demo Link
+## Demo Link
 
-To be added before submission.
+Watch the InvoiceGuard application demonstration:
 
-AI Assistance Record
+[InvoiceGuard Demo Video](https://drive.google.com/file/d/1LBwEvFdpLqlJYkUrMPrBsomuLC30xAJ_/view?usp=sharing)
 
-Conversation link or transcript to be added before submission.
+The video demonstrates invoice extraction, validation,
+duplicate detection, human verification and approval history.
+## AI Assistance Record
+
+I used ChatGPT for application planning, code generation,
+debugging, testing guidance and documentation.
+
+[View AI Assistance Conversation](./AI_CONVERSATION.md)
+
+This file contains selected and condensed exchanges
+from 16 December 2026.
