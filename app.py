@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import hashlib
 import json
+import time
 
 from extractor import extract_invoice
 from validator import validate_invoice
@@ -19,6 +20,23 @@ st.set_page_config(
 )
 
 init_db()
+
+
+def extract_with_retry(file_bytes, mime_type):
+    max_attempts = 3
+
+    for attempt in range(max_attempts):
+        try:
+            return extract_invoice(file_bytes, mime_type)
+
+        except Exception as e:
+            error_code = getattr(e, "code", None)
+
+            if error_code == 503 and attempt < max_attempts - 1:
+                time.sleep(5 * (attempt + 1))
+            else:
+                raise
+
 
 st.title("🛡️ InvoiceGuard")
 st.subheader("AI-Powered Invoice Verification")
@@ -56,10 +74,17 @@ if page == "Upload Invoice":
 
         if st.session_state.get("file_hash") != file_hash:
             st.session_state.pop("invoice", None)
+            st.session_state.pop(
+                f"confirm_{file_hash}", None
+            )
             st.session_state["file_hash"] = file_hash
 
         if len(file_bytes) > 10 * 1024 * 1024:
             st.error("Please upload a file smaller than 10 MB.")
+            st.stop()
+
+        if not file_bytes:
+            st.error("The uploaded file is empty.")
             st.stop()
 
         st.success(f"Uploaded: {uploaded_file.name}")
@@ -88,10 +113,11 @@ if page == "Upload Invoice":
             )
 
             with st.spinner(
-                "Extracting invoice details using AI..."
+                "Extracting invoice details using AI. "
+                "Please wait..."
             ):
                 try:
-                    invoice = extract_invoice(
+                    invoice = extract_with_retry(
                         file_bytes,
                         uploaded_file.type
                     )
@@ -102,11 +128,41 @@ if page == "Upload Invoice":
                         "Invoice details extracted successfully."
                     )
 
-                except Exception:
-                    st.error(
-                        "Extraction failed. Check API access, "
-                        "quota and file format, then try again."
-                    )
+                except Exception as e:
+
+                    error_code = getattr(e, "code", None)
+
+                    if error_code == 503:
+                        st.warning(
+                            "The AI service is temporarily busy. "
+                            "Automatic retries were unsuccessful. "
+                            "Please wait a moment and try again."
+                        )
+
+                    elif error_code == 429:
+                        st.warning(
+                            "The AI service rate or quota limit "
+                            "has been reached. Please check your "
+                            "API quota and try again later."
+                        )
+
+                    elif error_code == 403:
+                        st.error(
+                            "API access denied. Please check "
+                            "your Gemini API permissions."
+                        )
+
+                    elif error_code == 404:
+                        st.error(
+                            "The selected AI model is unavailable. "
+                            "Please check the model configuration."
+                        )
+
+                    else:
+                        st.error(
+                            "Extraction failed. Check API access, "
+                            "quota and file format, then try again."
+                        )
 
         invoice = st.session_state.get("invoice")
 
@@ -177,8 +233,10 @@ if page == "Upload Invoice":
             def format_amount(value):
                 if value is None:
                     return "Missing"
+
                 try:
                     return f"{currency} {float(value):,.2f}"
+
                 except (ValueError, TypeError):
                     return "Invalid"
 
@@ -232,6 +290,7 @@ if page == "Upload Invoice":
                 st.write("✅ Required fields present")
                 st.write("✅ Amount checks passed")
                 st.write("✅ Date checks passed")
+
                 st.write(
                     "✅ No matching approved invoice found"
                 )
@@ -262,10 +321,14 @@ if page == "Upload Invoice":
                                 "invoice", None
                             )
 
-                            st.success(
+                            st.session_state[
+                                "approval_message"
+                            ] = (
                                 "Approval recorded successfully. "
                                 "No payment has been initiated."
                             )
+
+                            st.rerun()
 
                         else:
 
@@ -276,6 +339,7 @@ if page == "Upload Invoice":
                             )
 
             with st.expander("View extracted JSON"):
+
                 st.json(invoice)
 
                 st.download_button(
@@ -290,11 +354,18 @@ if page == "Upload Invoice":
                 )
 
     else:
+
         st.session_state.pop("invoice", None)
         st.session_state.pop("file_hash", None)
 
         st.info(
             "Upload a PDF, PNG or JPG invoice to begin."
+        )
+
+    if "approval_message" in st.session_state:
+
+        st.success(
+            st.session_state.pop("approval_message")
         )
 
 elif page == "Approval History":
@@ -338,6 +409,7 @@ elif page == "Approval History":
         )
 
     else:
+
         st.info("No approved invoices found.")
 
 elif page == "About":
@@ -361,6 +433,8 @@ elif page == "About":
 - Duplicate invoice detection
 - Mandatory human confirmation
 - Approval history
+- Automatic retries for temporary AI service failures
+- User-friendly API error messages
 - JSON and CSV export
     """)
 
@@ -372,6 +446,7 @@ elif page == "About":
 - Duplicate detection depends on vendor name and invoice number.
 - Supplier aliases may not be detected as duplicates.
 - API availability and quota limits may affect extraction.
+- Automatic retries cannot guarantee AI service availability.
 - Approval history is stored in a local SQLite database.
 - This prototype does not include authentication.
 - The application does not initiate actual payments.
